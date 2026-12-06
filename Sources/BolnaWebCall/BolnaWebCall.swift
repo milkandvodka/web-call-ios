@@ -72,7 +72,7 @@ public final class BolnaWebCall: NSObject {
 
     // MARK: - public API
 
-    /// Mint → mic permission → connect. Returns once the agent answers.
+    /// Mic permission → mint → connect. Returns once the agent answers.
     @MainActor
     public func start(userData overrideUserData: [String: Any]? = nil) async throws {
         guard state == .idle || state == .ended else {
@@ -85,12 +85,14 @@ public final class BolnaWebCall: NSObject {
         isMuted = false
         setState(.connecting)
         do {
-            let session = try await fetchSession(userData: overrideUserData ?? userData)
-            try checkCancelled(token)
-            runId = session.runId
+            // ask for the mic before minting: a session is single-use, short-lived and holds a
+            // concurrency slot, so a denial must not waste one and a slow prompt must not outlive it
             try await requestMicrophone()
             try checkCancelled(token)
             onMediaPermission?()
+            let session = try await fetchSession(userData: overrideUserData ?? userData)
+            try checkCancelled(token)
+            runId = session.runId
             try await connect(session: session, token: token)
             try checkCancelled(token)
             setState(.active)
