@@ -36,6 +36,8 @@ public final class BolnaWebCall: NSObject {
     private let userData: [String: Any]?
     private let iceTransportPolicy: IceTransportPolicy
     private var sessionConsumed = false
+    /// Asks the OS for the record permission. Internal so tests can script the prompt.
+    var requestRecordPermission: () async -> Bool = BolnaWebCall.systemRecordPermission
 
     private static let connectTimeout: TimeInterval = 30
     private static let iceGatheringTimeout: TimeInterval = 2
@@ -152,15 +154,20 @@ public final class BolnaWebCall: NSObject {
         }
     }
 
-    private func requestMicrophone() async throws {
+    private static func systemRecordPermission() async -> Bool {
         #if os(iOS)
-        let granted = await withCheckedContinuation { c in
+        return await withCheckedContinuation { c in
             AVAudioSession.sharedInstance().requestRecordPermission { c.resume(returning: $0) }
         }
         #else
-        let granted = await AVCaptureDevice.requestAccess(for: .audio)
+        return await AVCaptureDevice.requestAccess(for: .audio)
         #endif
-        guard granted else { throw CallError(.microphoneDenied, "Microphone access was denied") }
+    }
+
+    private func requestMicrophone() async throws {
+        guard await requestRecordPermission() else {
+            throw CallError(.microphoneDenied, "Microphone access was denied")
+        }
         #if os(iOS)
         let audio = RTCAudioSession.sharedInstance()
         audio.lockForConfiguration()
