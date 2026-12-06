@@ -1,0 +1,36 @@
+# Fork-only verification. Never part of a pull request.
+name: Verify (fork only)
+on:
+  push:
+    branches: ['verify/**']
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test (macOS)
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee swift-test.log || status=$?
+          echo "--- StartOrderTests on macOS ---"
+          grep -E "StartOrderTests.*(passed|failed)" swift-test.log
+          exit ${status:-0}
+      - name: Build for iOS (same command as ci.yml)
+        run: xcodebuild -scheme BolnaWebCall -destination 'generic/platform=iOS Simulator' build
+  ios-simulator:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests on an iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild -list
+          SCHEME=$(xcodebuild -list -json | python3 -c 'import json,sys; s=json.load(sys.stdin)["workspace"]["schemes"]; print("BolnaWebCall-Package" if "BolnaWebCall-Package" in s else "BolnaWebCall")')
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in sorted(d.items(), reverse=True) if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          echo "scheme=$SCHEME simulator=$UDID"
+          xcodebuild test -scheme "$SCHEME" -destination "id=$UDID" 2>&1 | tee ios-test.log || status=$?
+          echo "--- StartOrderTests on the iOS Simulator ---"
+          grep -E "StartOrderTests.*(passed|failed)" ios-test.log
+          exit ${status:-0}
